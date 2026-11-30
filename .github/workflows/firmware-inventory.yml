@@ -1,0 +1,32 @@
+name: Firmware Inventory
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone firmware repository
+        run: |
+          git clone --depth 1 https://gitgud.io/rama-firmware-dumps/infinix/Infinix-X6728.git firmware
+
+      - name: Inventory files
+        run: |
+          find firmware -type f -print > file-list.txt
+          find firmware -type f | wc -l > file-count.txt
+          du -sh firmware > repository-size.txt
+
+      - name: Collect file types
+        run: |
+          find firmware -type f -exec file {} \; > file-types.txt
+
+      - name: Upload inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-inventory
+          path: |
+            file-list.txt
+            file-count.txt
+            repository-size.txt
+            file-types.txt
