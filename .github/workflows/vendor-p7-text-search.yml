@@ -1,0 +1,35 @@
+name: Vendor P7 Text Search
+
+on:
+  workflow_dispatch:
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone firmware repository
+        run: git clone --depth 1 https://gitgud.io/rama-firmware-dumps/infinix/Infinix-X6728.git firmware
+
+      - name: Search selected vendor text metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          find firmware/vendor -type f \\
+            \( -name '*.prop' -o -name '*.txt' -o -name '*.md' -o -name '*property_contexts' \) \\
+            -print0 | while IFS= read -r -d '' f; do
+              if grep -IqiE 'p7|anti\.crack' "$f"; then
+                printf '%s\\n' "$f" >> report/files.txt
+                grep -IinE 'p7|anti\.crack' "$f" >> report/matches.txt || true
+              fi
+            done
+          test -f report/files.txt || touch report/files.txt
+          test -f report/matches.txt || touch report/matches.txt
+          echo "Matched files:"; cat report/files.txt
+          echo "Match report generated."
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendor-p7-text-report
+          path: report/
