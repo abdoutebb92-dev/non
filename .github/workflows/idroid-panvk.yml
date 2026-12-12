@@ -77,13 +77,21 @@ jobs:
       - name: Download and verify PanVK
         working-directory: iDroid
         run: |
+          set -euxo pipefail
           mkdir -p "$RUNNER_TEMP/panvk"
           curl -fL "$PANVK_URL" -o "$RUNNER_TEMP/panvk.zip"
           echo "$PANVK_SHA256  $RUNNER_TEMP/panvk.zip" | shasum -a 256 -c -
           ditto -x -k "$RUNNER_TEMP/panvk.zip" "$RUNNER_TEMP/panvk"
+          echo "PanVK archive contents:"
+          find "$RUNNER_TEMP/panvk" -maxdepth 4 -type f -print
           PANVK_FILE="$(find "$RUNNER_TEMP/panvk" -type f -name libvulkan_panfrost.so -print -quit)"
           test -n "$PANVK_FILE"
-          file "$PANVK_FILE" | grep -q arm64
+          echo "Selected PanVK library: $PANVK_FILE"
+          file "$PANVK_FILE"
+          # macOS file(1) reports Android ARM64 ELF objects as "ARM aarch64",
+          # not necessarily "arm64". Accept both spellings.
+          file "$PANVK_FILE" | grep -Eiq 'ARM aarch64|AArch64|arm64'
+          test -s "$(dirname "$PANVK_FILE")/../meta.json" || find "$RUNNER_TEMP/panvk" -name meta.json -type f -print -quit | grep -q .
           curl -fL https://raw.githubusercontent.com/JimVulkan/mali-panvk/v1.6.0/android/NOTICE.txt -o "$RUNNER_TEMP/panvk-notices.txt"
           curl -fL https://raw.githubusercontent.com/JimVulkan/mali-panvk/v1.6.0/THIRD_PARTY_NOTICES.md -o "$RUNNER_TEMP/panvk-third-party.md"
           curl -fL https://raw.githubusercontent.com/JimVulkan/mali-panvk/v1.6.0/LICENSE -o "$RUNNER_TEMP/panvk-license.txt"
