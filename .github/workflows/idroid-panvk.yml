@@ -1,0 +1,135 @@
+name: Build iDroid with Mali PanVK
+
+on:
+  push:
+    branches: [build-panvk]
+    paths:
+      - '.github/workflows/idroid-panvk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: idroid-panvk-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Same Xcode/macOS runner class used by the iDroid upstream APK workflow.
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      RVG_COMMITTED_METALLIBS: 1
+      IDROID_REF: eb302efe5b129fe6a5e916d95dca0cf5749902c9
+      PANVK_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/mali-panvk-27.0.0-devel-r10.zip
+      PANVK_SHA256: 7e97db4d79d81ec9461d1e0676b62a865561cb56e21c151693aa25ffbe749f1c
+    steps:
+      - name: Checkout build controller
+        uses: actions/checkout@v4
+
+      - name: Checkout iDroid Mali-PanVK branch
+        uses: actions/checkout@v4
+        with:
+          repository: LensusCode/iDroid
+          ref: ${{ env.IDROID_REF }}
+          path: iDroid
+          fetch-depth: 0
+
+      - name: Android and Apple toolchains
+        run: |
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          test -d "$ANDROID_HOME/ndk/29.0.14206865"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          xcrun --sdk iphoneos --show-sdk-version
+          rustup --version
+          go version
+
+      - name: Set up Go for firmware preparation tool
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: iDroid/tools/fwprep/go.mod
+          cache-dependency-path: iDroid/tools/fwprep/go.sum
+
+      - name: Cache Rust and GPU source trees
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            iDroid/work/src/reims-vgpu
+            iDroid/work/src/metal2vulkan
+          key: idroid-gpu-${{ hashFiles('iDroid/gpu/sources.lock', 'iDroid/gpu/patches/**') }}
+          restore-keys: idroid-gpu-
+
+      - name: Fetch and patch iDroid GPU sources
+        working-directory: iDroid
+        run: |
+          scripts/gpu-sources.sh
+          cd work/src/reims-vgpu
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
+      - name: Install build dependencies
+        run: |
+          brew install meson bison flex glslang cmake ninja
+          python3 -m pip install --user --break-system-packages mako packaging pyyaml
+
+      - name: Build iDroid kernel, camera, audio and services
+        working-directory: iDroid
+        run: |
+          scripts/build.sh
+          scripts/build-camera.sh
+          scripts/build-audio.sh
+          scripts/build-installer.sh
+          scripts/build-dns.sh
+
+      - name: Build iDroid GPU runtime and iOS Metal bundle
+        working-directory: iDroid
+        run: JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh lib bundle host
+
+      - name: Download and verify Mali PanVK
+        working-directory: iDroid
+        run: |
+          mkdir -p "$RUNNER_TEMP/panvk"
+          curl -fL "$PANVK_URL" -o "$RUNNER_TEMP/panvk.zip"
+          echo "$PANVK_SHA256  $RUNNER_TEMP/panvk.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/panvk.zip" "$RUNNER_TEMP/panvk"
+          PANVK_FILE="$(find "$RUNNER_TEMP/panvk" -type f -name libvulkan_panfrost.so -print -quit)"
+          test -n "$PANVK_FILE"
+          file "$PANVK_FILE" | grep -q 'arm64'
+          curl -fL https://raw.githubusercontent.com/JimVulkan/mali-panvk/v1.6.0/android/NOTICE.txt -o "$RUNNER_TEMP/panvk-notices.txt"
+          curl -fL https://raw.githubusercontent.com/JimVulkan/mali-panvk/v1.6.0/THIRD_PARTY_NOTICES.md -o "$RUNNER_TEMP/panvk-third-party.md"
+          curl -fL https://raw.githubusercontent.com/JimVulkan/mali-panvk/v1.6.0/LICENSE -o "$RUNNER_TEMP/panvk-license.txt"
+          cat "$RUNNER_TEMP/panvk-notices.txt" "$RUNNER_TEMP/panvk-third-party.md" "$RUNNER_TEMP/panvk-license.txt" > "$RUNNER_TEMP/PANVK-NOTICES.txt"
+          echo "PANVK=$PANVK_FILE" >> "$GITHUB_ENV"
+          echo "PANVK_NOTICES=$RUNNER_TEMP/PANVK-NOTICES.txt" >> "$GITHUB_ENV"
+
+      - name: Build driver loader and bundle PanVK
+        working-directory: iDroid
+        run: |
+          PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH" scripts/build-gpu.sh driver
+          test -s build/gpu/driver/libvulkan_panfrost.so
+          test -s build/gpu/driver/LICENSES.txt
+
+      - name: Build signed iDroid APK
+        working-directory: iDroid
+        run: |
+          scripts/build-apk.sh | tee build/apk.log
+          if grep '^build-apk.sh: no' build/apk.log; then
+            echo "::error::One or more required iDroid components were not built."
+            exit 1
+          fi
+          mkdir -p out
+          cp build/apk/idroid.apk out/iDroid-Mali-PanVK-G57.apk
+          shasum -a 256 out/iDroid-Mali-PanVK-G57.apk > out/SHA256SUMS.txt
+          unzip -l out/iDroid-Mali-PanVK-G57.apk | grep -E 'libvulkan_panfrost.so|libgpuhost.so|libreims_vgpu.so'
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: iDroid-Mali-PanVK-G57
+          path: iDroid/out/*
+          if-no-files-found: error
+          retention-days: 14
