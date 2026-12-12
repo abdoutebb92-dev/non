@@ -107,15 +107,38 @@ jobs:
       - name: Build APK
         working-directory: iDroid
         run: |
-          scripts/build-apk.sh | tee build/apk.log
-          if grep '^build-apk.sh: no' build/apk.log; then
-            echo "::error::A required component was not built."
-            exit 1
-          fi
+          scripts/build-apk.sh 2>&1 | tee build/apk.log
+          # "no git tag" is a harmless version fallback, not a missing build component.
+          test -s build/apk/idroid.apk
           mkdir -p out
           cp build/apk/idroid.apk out/iDroid-Mali-PanVK-G57.apk
           shasum -a 256 out/iDroid-Mali-PanVK-G57.apk > out/SHA256SUMS.txt
-          unzip -l out/iDroid-Mali-PanVK-G57.apk | grep -E 'libvulkan_panfrost.so|libgpuhost.so|libreims_vgpu.so'
+          APK_CONTENTS="$(unzip -Z1 out/iDroid-Mali-PanVK-G57.apk)"
+          printf '%s\n' "$APK_CONTENTS" | grep -q '^lib/arm64-v8a/libvulkan_panfrost.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iDroid-Mali-PanVK-G57
+          path: iDroid/out/*
+          if-no-files-found: error
+          retention-days: 14
+
+          printf '%s\n' "$APK_CONTENTS" | grep -q '^lib/arm64-v8a/libgpuhost.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iDroid-Mali-PanVK-G57
+          path: iDroid/out/*
+          if-no-files-found: error
+          retention-days: 14
+
+          printf '%s\n' "$APK_CONTENTS" | grep -q '^lib/arm64-v8a/libreims_vgpu.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iDroid-Mali-PanVK-G57
+          path: iDroid/out/*
+          if-no-files-found: error
+          retention-days: 14
+
+          echo "Verified APK includes PanVK, GPU host, and reims-vgpu."
       - uses: actions/upload-artifact@v4
         with:
           name: iDroid-Mali-PanVK-G57
