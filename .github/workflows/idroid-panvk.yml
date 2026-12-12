@@ -124,27 +124,3 @@ jobs:
           path: iDroid/out/*
           if-no-files-found: error
           retention-days: 14
-
-          printf '%s\n' "$APK_CONTENTS" | grep -q '^lib/arm64-v8a/libgpuhost.so
-      - uses: actions/upload-artifact@v4
-        with:
-          name: iDroid-Mali-PanVK-G57
-          path: iDroid/out/*
-          if-no-files-found: error
-          retention-days: 14
-
-          printf '%s\n' "$APK_CONTENTS" | grep -q '^lib/arm64-v8a/libreims_vgpu.so
-      - uses: actions/upload-artifact@v4
-        with:
-          name: iDroid-Mali-PanVK-G57
-          path: iDroid/out/*
-          if-no-files-found: error
-          retention-days: 14
-
-          echo "Verified APK includes PanVK, GPU host, and reims-vgpu."
-      - uses: actions/upload-artifact@v4
-        with:
-          name: iDroid-Mali-PanVK-G57
-          path: iDroid/out/*
-          if-no-files-found: error
-          retention-days: 14
